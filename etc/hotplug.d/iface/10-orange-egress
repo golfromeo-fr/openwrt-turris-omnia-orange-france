@@ -1,0 +1,28 @@
+#!/bin/sh
+# /etc/hotplug.d/iface/10-orange-egress
+#
+# OPTIONAL — only needed if you keep flow_offloading ON and want ~940 Mbps on the LAN instead
+# of the ~580 Mbps (CPU-bound) you get with flow_offloading OFF.
+#
+# What it does: after the DHCP lease is obtained at boot (which must leave at PCP6, guaranteed
+# by egress_qos_mapping '0:6'), it flips the live egress map to '0:0' so that flow-offloaded LAN
+# data leaves at PCP0 instead of PCP6 (Orange throttles PCP6 data to ~6 Mbps).
+#
+#   boot:  0:6  -> DHCP at PCP6 -> lease OK
+#   then:  flip to 0:0 -> offloaded LAN data at PCP0 -> ~940 Mbps
+#
+# Tradeoff: if this flip does NOT run (script error, hotplug missed), the LAN falls back to the
+# ~6 Mbps throttle until you re-run the ip command manually. The default (recommended) config
+# instead sets flow_offloading='0' and does NOT need this script. See README "QoS / VLAN PCP tagging".
+#
+# Install:
+#   cp etc/hotplug.d/iface/10-orange-egress /etc/hotplug.d/iface/10-orange-egress
+#   chmod +x /etc/hotplug.d/iface/10-orange-egress
+# (and keep flow_offloading '1' + egress '0:6' in /etc/config/network)
+#
+# NOTE: /sbin/ip is the full iproute2 on OpenWrt; the BusyBox ip in PATH lacks the vlan egress
+# subcommand. Adjust eth2.832 to your WAN VLAN interface if different.
+
+[ "$INTERFACE" = wan ] && [ "$ACTION" = ifup ] || exit 0
+/sbin/ip link set eth2.832 type vlan egress 0:0 1:0 6:6
+logger -t orange-egress "flipped eth2.832 egress to 0:0 1:0 6:6 (flow_offloading on)"

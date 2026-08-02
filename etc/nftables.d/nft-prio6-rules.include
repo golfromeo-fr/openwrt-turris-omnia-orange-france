@@ -5,10 +5,13 @@
 # WHY THIS EXISTS:
 #   Orange throttles upstream DATA frames tagged with 802.1p PCP6 (or non-zero DSCP) to
 #   ~6 Mbps. PCP6 must be applied ONLY to control-plane traffic (DHCP/ARP/IGMP/ICMPv6).
-#   These rules set skb->priority so the eth2.832 egress_qos_mapping produces the right PCP:
-#     - priority 6 -> PCP6  (control plane, via the '6:6' mapping)
-#     - priority 1 -> PCP0  (everything else, via the '1:0' mapping)
-#     - priority 0 -> PCP0  (flow-offloaded traffic that bypasses netfilter, via '0:0')
+#   These rules set skb->priority so the eth2.832 egress_qos_mapping (keep 0:6 1:0 6:6) gives:
+#     - priority 6 -> PCP6  (control plane, via '6:6')  -- incl. boot DHCP before nft loads
+#     - priority 1 -> PCP0  (DATA, via '1:0')
+#   REQUIRES flow_offloading='0' in /etc/config/firewall. With flow offloading ON, forwarded
+#   LAN traffic takes a fast path that BYPASSES these netfilter rules, stays at priority 0, and
+#   the '0:6' mapping tags it PCP6 -> throttled to ~6 Mbps. Do NOT "fix" that by changing 0:6 to
+#   0:0 (that breaks boot DHCP). Turn flow_offloading OFF instead. See README.
 #
 # INSTALLATION (see README "QoS / PCP tagging"):
 #   1. Copy this file to /etc/nftables.d/nft-prio6-rules.include on the router.
