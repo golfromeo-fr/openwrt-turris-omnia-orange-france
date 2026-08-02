@@ -1,0 +1,22 @@
+# Reference snippet to add to /etc/config/firewall so fw4 loads the Orange PCP rules.
+# Append this block (it creates an include that injects nft-prio6-rules.include into the
+# mangle_postrouting chain on every firewall reload/reboot).
+#
+# Either paste this block into /etc/config/firewall, or apply with uci:
+#
+#   uci -q add firewall include >/dev/null
+#   uci set firewall.@include[-1].path='/etc/nftables.d/nft-prio6-rules.include'
+#   uci set firewall.@include[-1].type='nftables'
+#   uci set firewall.@include[-1].position='chain-append'
+#   uci set firewall.@include[-1].chain='mangle_postrouting'
+#   uci commit firewall
+#   fw4 reload
+#
+# Verify:
+#   nft list chain inet fw4 mangle_postrouting | grep "priority set"
+
+config include
+	option path '/etc/nftables.d/nft-prio6-rules.include'
+	option type 'nftables'
+	option position 'chain-append'
+	option chain 'mangle_postrouting'

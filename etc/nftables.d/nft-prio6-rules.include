@@ -1,0 +1,31 @@
+# /etc/nftables.d/nft-prio6-rules.include
+#
+# Orange France VLAN 832 PCP tagging (RFC 3118 control-plane marking).
+#
+# WHY THIS EXISTS:
+#   Orange throttles upstream DATA frames tagged with 802.1p PCP6 (or non-zero DSCP) to
+#   ~6 Mbps. PCP6 must be applied ONLY to control-plane traffic (DHCP/ARP/IGMP/ICMPv6).
+#   These rules set skb->priority so the eth2.832 egress_qos_mapping produces the right PCP:
+#     - priority 6 -> PCP6  (control plane, via the '6:6' mapping)
+#     - priority 1 -> PCP0  (everything else, via the '1:0' mapping)
+#     - priority 0 -> PCP0  (flow-offloaded traffic that bypasses netfilter, via '0:0')
+#
+# INSTALLATION (see README "QoS / PCP tagging"):
+#   1. Copy this file to /etc/nftables.d/nft-prio6-rules.include on the router.
+#   2. Add an include to /etc/config/firewall so fw4 loads it into mangle_postrouting:
+#        config include
+#            option path '/etc/nftables.d/nft-prio6-rules.include'
+#            option type 'nftables'
+#            option position 'chain-append'
+#            option chain 'mangle_postrouting'
+#   3. fw4 reload
+#
+# NOTE: change eth2.832 to your actual WAN VLAN interface if different (e.g. eth1.832, wan.832).
+#       The guide's 'ip protocol icmpv6' form is invalid in inet tables; use 'ip6 nexthdr ipv6-icmp'.
+
+oifname "eth2.832" counter meta priority set 0:1
+oifname "eth2.832" ip protocol icmp counter meta priority set 0:6
+oifname "eth2.832" ip protocol igmp counter meta priority set 0:6
+oifname "eth2.832" udp dport 67 counter meta priority set 0:6
+oifname "eth2.832" udp dport 547 counter meta priority set 0:6
+oifname "eth2.832" ip6 nexthdr ipv6-icmp counter meta priority set 0:6

@@ -1,113 +1,127 @@
-# Turris Omnia 9 working 20260301 for Livebox 3 with VLAN 832, PPPoE disabled, IPv6 enabled, and DHCP options as specified by Orange France
+# Turris Omnia 9 working 20260301 for Livebox 3 with VLAN 832, PPPoE disabled, IPv6 enabled,
+# and DHCP options as specified by Orange France.
+#
+# UPDATE 2026-08: to get FULL speed on the LAN you MUST also install the nft control-plane
+# marking rules in etc/nftables.d/nft-prio6-rules.include (loaded via the firewall include).
+# Without them + the egress_qos_mapping below, Orange throttles your upstream to ~6 Mbps.
+# See README -> "QoS / VLAN PCP tagging".
 
 config interface 'loopback'
-        option device 'lo'
-        option proto 'static'
-        option ipaddr '127.0.0.1'
-        option netmask '255.0.0.0'
-        option ifname 'lo'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+	option ifname 'lo'
 
 config globals 'globals'
-        option packet_steering '1'
+	option packet_steering '1'
 
 config device 'br_lan'
-        option name 'br-lan'
-        option type 'bridge'
-        list ports 'lan0'
-        list ports 'lan1'
-        list ports 'lan2'
-        list ports 'lan3'
-        list ports 'lan4'
+	option name 'br-lan'
+	option type 'bridge'
+	list ports 'lan0'
+	list ports 'lan1'
+	list ports 'lan2'
+	list ports 'lan3'
+	list ports 'lan4'
 
 config interface 'lan'
-        option device 'br-lan'
-        option proto 'static'
-        option ip6assign '60'  # Assign /60 prefix to LAN, clients get /64
-        option _turris_mode 'managed'  # Turris Omnia specific
-        list ipaddr '192.168.0.1/24'
-        option ipv6 '1'  # Enable IPv6
-        option ra '1'  # Router Advertisement
-        option ra_management '1'  # RA management mode
-        option ra_default '1'  # Set default route via RA
+	option device 'br-lan'
+	option proto 'static'
+	option ip6assign '60'  # Assign /60 prefix to LAN, clients get /64
+	option _turris_mode 'managed'  # Turris Omnia specific
+	list ipaddr '192.168.0.1/24'
+	option ipv6 '1'  # Enable IPv6
+	option ra '1'  # Router Advertisement
+	option ra_management '1'  # RA management mode
+	option ra_default '1'  # Set default route via RA
 
 config device
-        option name 'eth2.832'
-        option type '8021q'
-        option ifname 'eth2'
-        option vid '832'  # Orange France FTTH VLAN
-        # egress_qos_mapping: internal_priority:external_priority
-        list egress_qos_mapping '1:0'  # Best Effort
-        list egress_qos_mapping '0:6'  # Background
-        list egress_qos_mapping '6:6'  # Network Control (highest)
+	option name 'eth2.832'
+	option type '8021q'
+	option ifname 'eth2'
+	option vid '832'  # Orange France FTTH VLAN
+	# The Livebox L2 MAC must be set on the DEVICE (here), not only on the wan interface below.
+	# If it is only on the interface, the wire keeps the router's real MAC and the Livebox
+	# mimicry is incomplete. Keep it identical to the clientid / DHCPv6 DUID.
+	option macaddr '11:22:33:AA:BB:CC'  # REPLACE with your Livebox's MAC address (format: XX:XX:XX:XX:XX:XX)
+	# egress_qos_mapping: internal_priority : external_priority (802.1p PCP)
+	# IMPORTANT: Orange throttles upstream DATA frames tagged with PCP6 (or a non-zero DSCP) to
+	# ~6 Mbps. PCP6 must reach ONLY control-plane frames (DHCP/ARP/IGMP/ICMPv6), which the nft
+	# rules in etc/nftables.d/nft-prio6-rules.include set to internal priority 6. All data
+	# traffic (priority 0 = default/flow-offloaded, priority 1 = nft-marked) must map to PCP0.
+	list egress_qos_mapping '1:0'  # Best Effort / nft-marked data -> PCP0
+	list egress_qos_mapping '0:0'  # default & flow-offloaded data -> PCP0   [was '0:6' which caused the ~6 Mbps upload cap]
+	list egress_qos_mapping '6:6'  # Network Control (highest) / control plane -> PCP6
 
 # generate XAUTH with https://jsfiddle.net/kgersen/3mnsc6wy/ hex values separated with ":"
 config interface 'wan'
-        option proto 'dhcp'
-        option device 'eth2.832'
-        option hostname 'livebox'  # Hostname sent to DHCP server
-        option vendorclass 'sagem'  # Vendor class identifier (required by Orange)
-        option userclass 'FSVDSL_livebox.Internet.softathome.Livebox3'  # User class (required by Orange)
-        # Requested DHCP options: 1=mask, 3=router, 6=dns, 15=domain, 28=broadcast, 51=lease, 58=T1, 59=T2, 90=auth, 119=search, 120=sip, 125=vendor
-        option reqopts '1 3 6 15 28 51 58 59 90 119 120 125'
-        # REPLACE with your Livebox's MAC address (format: XX:XX:XX:XX:XX:XX)
-        option macaddr '11:22:33:AA:BB:CC'
-        option auto '1'
-        # REPLACE with your MAC without colons after 01 (e.g., 01112233AABBCC)
-        option clientid '01112233AABBCC'
-        # Option 61: Client identifier (same as clientid)
-        list sendopts '61:01112233AABBCC'
-        # Option 12 (Hostname): "livebox"
-        list sendopts '12:6c697665626f78'
-        # Option 60 (Vendor Class Identifier): "sagem"
-        list sendopts '60:736167656d'
-        # Option 77 (User Class): "+FSVDSL_livebox.Internet.softathome.Livebox3"
-        list sendopts '77:2b46535644534c5f6c697665626f782e496e7465726e65742e736f66746174686f6d652e4c697665626f7833'
-        # Option 90 (Authentication): XAUTH
-        list sendopts '90:XAUTH'
+	option proto 'dhcp'
+	option device 'eth2.832'
+	option hostname 'livebox'  # Hostname sent to DHCP server
+	option vendorclass 'sagem'  # Vendor class identifier (required by Orange)
+	option userclass 'FSVDSL_livebox.Internet.softathome.Livebox3'  # User class (required by Orange)
+	# Requested DHCP options: 1=mask, 3=router, 6=dns, 15=domain, 28=broadcast, 51=lease, 58=T1, 59=T2, 90=auth, 119=search, 120=sip, 125=vendor
+	option reqopts '1 3 6 15 28 51 58 59 90 119 120 125'
+	# REPLACE with your Livebox's MAC address (format: XX:XX:XX:XX:XX:XX)
+	option macaddr '11:22:33:AA:BB:CC'
+	option auto '1'
+	# REPLACE with your MAC without colons after 01 (e.g., 01112233AABBCC)
+	option clientid '01112233AABBCC'
+	# Option 61: Client identifier (same as clientid)
+	list sendopts '61:01112233AABBCC'
+	# Option 12 (Hostname): "livebox"
+	list sendopts '12:6c697665626f78'
+	# Option 60 (Vendor Class Identifier): "sagem"
+	list sendopts '60:736167656d'
+	# Option 77 (User Class): "+FSVDSL_livebox.Internet.softathome.Livebox3"
+	list sendopts '77:2b46535644534c5f6c697665626f782e496e7465726e65742e736f66746174686f6d652e4c697665626f7833'
+	# Option 90 (Authentication): XAUTH
+	list sendopts '90:XAUTH'
 
 config interface 'wan6'
-        option auto '0'
-        option proto 'dhcpv6'
-        option device 'eth2.832'
-        option reqprefix 'auto'  # Request IPv6 prefix automatically (/56)
-        option reqaddress 'none'  # Don't request address, only prefix (SLAAC for address)
-        option defaultreqopts '0'  # Don't request default options
-        # Requested DHCPv6 options: 11=option-request, 17=vendor-info, 23=dns, 24=domain-list
-        option reqopts '11 17 23 24'
-        option noclientfqdn '1'  # Don't send client FQDN
-        option noacceptreconfig '1'  # Don't accept server reconfiguration
-        # DUID-LL (RFC 3315): 00:03 (type=link-layer) + 00:01 (Ethernet) + link-layer address
-        # Format per Orange: 00:03:00:01:01:XX:XX:XX:XX:XX:XX where XX is MAC bytes
-        # This is a fixed value required by Orange France DHCPv6 (not related to WAN MAC)
-        option clientid '00030001A23456781926'
-        option iface_dslite '0'  # Disable DS-Lite (Dual Stack Lite)
-        # Option 11 (RFC 3315): XAUTH authentication
-        list sendopts '11:XAUTH'
-        # Option 15 (User Class): "FSVDSL_livebox.Internet.softathome.Livebox3"
-        list sendopts '15:FSVDSL_livebox.Internet.softathome.Livebox3'
-        # Option 16 (Vendor Class): Enterprise 1038 + "sagem"
-        list sendopts '16:0000040e0005736167656d'
-        # Option 17 (Vendor Info): Enterprise 1368 + "IPV6_REQUESTED"
-        list sendopts '17:000005580006000e495056365f524551554553544544'
+	option auto '0'
+	option proto 'dhcpv6'
+	option device 'eth2.832'
+	option reqprefix 'auto'  # Request IPv6 prefix automatically (/56)
+	option reqaddress 'none'  # Don't request address, only prefix (SLAAC for address)
+	option defaultreqopts '0'  # Don't request default options
+	# Requested DHCPv6 options: 11=option-request, 17=vendor-info, 23=dns, 24=domain-list
+	option reqopts '11 17 23 24'
+	option noclientfqdn '1'  # Don't send client FQDN
+	option noacceptreconfig '1'  # Don't accept server reconfiguration
+	# DUID-LL (RFC 3315): 00:03 (type=link-layer) + 00:01 (Ethernet) + link-layer address
+	# Format per Orange: 00:03:00:01:01:XX:XX:XX:XX:XX:XX where XX is MAC bytes
+	# This is a fixed value required by Orange France DHCPv6 (not related to WAN MAC)
+	option clientid '00030001A23456781926'
+	option iface_dslite '0'  # Disable DS-Lite (Dual Stack Lite)
+	# Option 11 (RFC 3315): XAUTH authentication
+	list sendopts '11:XAUTH'
+	# Option 15 (User Class): "FSVDSL_livebox.Internet.softathome.Livebox3"
+	list sendopts '15:FSVDSL_livebox.Internet.softathome.Livebox3'
+	# Option 16 (Vendor Class): Enterprise 1038 + "sagem"
+	list sendopts '16:0000040e0005736167656d'
+	# Option 17 (Vendor Info): Enterprise 1368 + "IPV6_REQUESTED"
+	list sendopts '17:000005580006000e495056365f524551554553544544'
 
 
 # previous pppoe config in case I need
 config device
-        option name 'eth2.835'
-        # REPLACE with your Livebox's MAC address (same as WAN section)
-        option macaddr '11:22:33:AA:BB:CC'
-        option type '8021q'
-        option ifname 'eth2'
-        option vid '835'
+	option name 'eth2.835'
+	# REPLACE with your Livebox's MAC address (same as WAN section)
+	option macaddr '11:22:33:AA:BB:CC'
+	option type '8021q'
+	option ifname 'eth2'
+	option vid '835'
 
 config interface 'wan_pppoe'
-        option proto 'pppoe'
-        option username 'fti/replace_with_login'
-        option password 'replace_with_password'
-        option bridge_empty '1'
-        option force_link '1'
-        option device 'eth2.835'
-        option ipv6 '1'
-        option metric '30'
-        option auto '0'
-        option disabled '1'
+	option proto 'pppoe'
+	option username 'fti/replace_with_login'
+	option password 'replace_with_password'
+	option bridge_empty '1'
+	option force_link '1'
+	option device 'eth2.835'
+	option ipv6 '1'
+	option metric '30'
+	option auto '0'
+	option disabled '1'
