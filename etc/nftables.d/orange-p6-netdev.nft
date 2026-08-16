@@ -1,0 +1,37 @@
+# /etc/orange-p6-netdev.nft  (note: NOT under /etc/nftables.d/ on the router — see below)
+#
+# ALTERNATIVE control-plane PCP6 marking that stays compatible with flow offloading
+# (software and, on platforms that have it, hardware). Companion of the hotplug
+# loaders in etc/hotplug.d/net/05-orange-p6 and etc/hotplug.d/firewall/05-orange-p6.
+#
+# HOW IT DIFFERS FROM THE DEFAULT SETUP (nft-prio6-rules.include + '0:6' mapping):
+#   - egress_qos_mapping carries NO '0:6' entry: unmapped priority 0 frames leave at
+#     PCP0. Offloaded LAN data therefore complies with Orange's "data = PCP0" rule
+#     without ever having to traverse a netfilter chain.
+#   - Only control-plane packets are raised to priority 6, by this table. They are
+#     always emitted by the router CPU (udhcpc/odhcpd/ndisc), never offloaded, so
+#     they always traverse this hook — including DHCP RENEWALS, which the
+#     "flip to 0:0 after ifup" variant (10-orange-egress) sends at PCP0.
+#
+# WHY A netdev/egress TABLE (and not an fw4 include):
+#   - fw4 mangle chains are bypassed by (sw/hw) flow offloading; the egress hook at
+#     dev_queue_xmit level is not, and it also sees AF_PACKET frames (udhcpc's
+#     DISCOVER before an IP exists).
+#   - DO NOT load this through /usr/share/nftables.d/ruleset-post/ or an fw4
+#     include: a netdev chain can only be created while its device exists. At boot,
+#     fw4 (S19) starts before netifd (S20) has created eth2.832, and `nft -f` is
+#     transactional: the failing include aborts the WHOLE firewall load — the box
+#     boots with NO firewall until something reloads it. (Found the hard way.)
+#     Hence the hotplug-based loading, entirely decoupled from fw4.
+#
+# REQUIREMENTS: kernel >= 5.16 for the egress hook (OpenWrt >= 24.10; 23.05 = 5.15 won't work).
+# Adjust eth2.832 to your WAN VLAN interface if different.
+
+table netdev orange {
+    chain egress832 {
+        type filter hook egress device "eth2.832" priority filter; policy accept;
+        udp dport { 67, 547 } meta priority set 0:6 counter
+        icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } meta priority set 0:6 counter
+        ip protocol igmp meta priority set 0:6 counter
+    }
+}
