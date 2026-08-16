@@ -150,6 +150,40 @@ Boot: DHCP at PCP6 (`0:6`) → lease OK → hotplug flips to `0:0` → offloaded
 Reboot-safe. **Tradeoff:** if the flip ever fails to run, the LAN falls back to throttled until you
 re-run it (noticeable, one-line-fixable). This is **not** used in the default config.
 
+### Alternative: netdev-egress marking — offload stays ON, no flip, no throttle failure mode
+
+Tested on another platform (Ubiquiti EdgeRouter X / MT7621, OpenWrt 25.12.5, software **and
+hardware** flow offloading enabled), this variant inverts the logic instead of flipping it at
+runtime:
+
+- `egress_qos_mapping` carries **no `0:6` entry** (only `1:1 … 7:7`): unmapped priority-0 frames
+  leave at **PCP0**, so offloaded LAN data complies with "data = PCP0" without ever traversing a
+  netfilter chain — nothing to bypass, nothing to flip.
+- Control-plane packets are raised to priority 6 by a **`netdev`/egress** table
+  ([`etc/nftables.d/orange-p6-netdev.nft`](etc/nftables.d/orange-p6-netdev.nft)). The egress hook
+  sits at `dev_queue_xmit`, so it sees AF_PACKET frames (udhcpc's first DISCOVER) **and** is not
+  bypassed by flow offloading. Control-plane traffic is CPU-originated and never offloaded, so it
+  is always marked — including **DHCP renewals**, which the flip variant above sends at PCP0.
+
+Why not just drop the table into an fw4 include: **don't** — a netdev chain can only be created
+while its device exists. At boot, fw4 (S19) runs before netifd (S20) has created `eth2.832`, and
+`nft -f` is transactional: the failing include aborts the **entire** firewall load and the router
+runs with no firewall until something reloads it. The table must live outside fw4:
+
+- [`etc/hotplug.d/net/05-orange-p6`](etc/hotplug.d/net/05-orange-p6) loads it the moment the
+  kernel registers the VLAN device (deterministic boot ordering);
+- [`etc/hotplug.d/firewall/05-orange-p6`](etc/hotplug.d/firewall/05-orange-p6) reloads it after
+  every fw4 reload (fw4 starts with `flush ruleset`, which destroys foreign tables too);
+- an optional `*/5min` cron line (in the file header) self-heals any missed event.
+
+Measured on the ER-X with this setup: DHCPv4/v6 captured at `p 6`, 8000+ data frames captured at
+`p 0`, no Orange throttle, and the WAN comes back at the **first** DISCOVER after reboot. Numbers
+are platform-dependent (the MT7621 needs hardware offload where the Omnia is fine in software) —
+the point is the failure modes, not the speed: worst case here is a lost first DISCOVER retried
+3 s later, versus a silent fallback to ~6 Mbps if the egress flip is ever missed.
+
+**Requires kernel ≥ 5.16** for the netdev egress hook (OpenWrt ≥ 24.10; 23.05 ships 5.15).
+
 ### Why PPPoE is unaffected
 
 PPPoE uses `eth2.835`, which has **no `egress_qos_mapping`** → all traffic leaves PCP0 → never

@@ -1,0 +1,16 @@
+#!/bin/sh
+# /etc/hotplug.d/firewall/05-orange-p6
+#
+# fw4 begins every reload with `flush ruleset`, which destroys ALL tables —
+# including our netdev table that lives outside fw4. This hook restores it
+# right after each firewall reload. A belt-and-braces cron line is also
+# recommended (self-healing, costs nothing):
+#   */5 * * * * nft list table netdev orange >/dev/null 2>&1 || { ip link show eth2.832 >/dev/null 2>&1 && nft -f /etc/orange-p6-netdev.nft; }
+#
+# Install:
+#   mkdir -p /etc/hotplug.d/firewall
+#   cp etc/hotplug.d/firewall/05-orange-p6 /etc/hotplug.d/firewall/05-orange-p6
+
+ip link show eth2.832 >/dev/null 2>&1 && {
+    nft list table netdev orange >/dev/null 2>&1 || nft -f /etc/orange-p6-netdev.nft
+}

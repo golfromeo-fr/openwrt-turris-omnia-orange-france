@@ -1,0 +1,16 @@
+#!/bin/sh
+# /etc/hotplug.d/net/05-orange-p6
+#
+# Loads the netdev PCP6-marking table (see /etc/orange-p6-netdev.nft) the moment
+# the kernel registers the WAN VLAN device. This is what makes boot deterministic:
+# a netdev chain cannot exist before its device does, and fw4 must never depend
+# on it (transactional load — see the .nft file header).
+#
+# Install:
+#   cp etc/nftables.d/orange-p6-netdev.nft /etc/orange-p6-netdev.nft
+#   cp etc/hotplug.d/net/05-orange-p6 /etc/hotplug.d/net/05-orange-p6
+# Adjust eth2.832 if your WAN VLAN device is named differently.
+
+[ "$ACTION" = "add" ] && [ "$DEVICENAME" = "eth2.832" ] && {
+    nft list table netdev orange >/dev/null 2>&1 || nft -f /etc/orange-p6-netdev.nft
+}
